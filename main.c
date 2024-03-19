@@ -1,200 +1,208 @@
-    #include <omp.h>
-    #include <stdio.h>
-    #include <stdlib.h>
-    #include <string.h>
-    
-    #define ALIVE '*'
-    #define DEAD  ' '
-    #define max(a, b) ((a) > (b) ? (a) : (b))
+#include <omp.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
 
+#define ALIVE '*'
+#define DEAD  ' '
+#define max(a, b) ((a) > (b) ? (a) : (b))
 
-    /* 
-    * Read all lines from text file, and store them in a dynamically 
-    * allocated array. 
-    * The count of lines is stored in the 'count' output parameter
-    * The caller is responsible for freeing the allocated memory.
-    */
-    char** read_lines(FILE* txt, int* count){
-        char** array = NULL;
-        int i;
-        char line[1000000];
-        int line_count;
-        int line_length;
+/* 
+* Read all lines from text file, and store them in a dynamically 
+* allocated array. 
+* The count of lines is stored in the 'count' output parameter
+* The caller is responsible for freeing the allocated memory.
+*/
+int** read_lines(FILE* txt, int* count, int* line_size){
+    int** array = NULL;
+    int i;
+    char line[1000000];
+    int line_count = 0;
+    int line_length;
+    int temp_col = 0;
 
-        /* Clear output parameter. */
-        *count = 0;
+    /* Clear output parameter. */
+    *count = 0;
 
-        /* Get the count of lines in the file */
-        line_count = 0;
-        while(fgets(line, sizeof(line), txt)!= NULL){
-            line_count++;
+    /* Read each line from file and copy in the array */
+    while(fgets(line, sizeof(line), txt) != NULL) {
+        /* Print the current line for debugging */
+
+        /* Remove the ending '\n' from the read line. */
+        line_length = strlen(line);
+        if (line[line_length - 1] == '\n') {
+            line[line_length - 1] = '\0';
+            line_length--; /* update line length */
         }
 
-        /* Move to the beginning of file */
-        rewind(txt);
-
-        /* Allocate an array of points to strings
-        *  (one item per line) */
-        array = malloc(line_count * sizeof(char *));
-        if(array == NULL){
+        /* Allocate space to store a copy of the line */
+        array = realloc(array, (line_count + 1) * sizeof(int *));
+        if (array == NULL) {
+            // Handle allocation failure
             return NULL;
         }
 
-        /* Read each line from file and copy in the array */
-        for(i = 0; i < line_count; i++){
-            /* Read the current line */
-            fgets(line, sizeof(line), txt);
+        array[line_count] = malloc((line_length + 1) * sizeof(int));
 
-            /* Remove the ending '\n' from the read line. */
-            line_length = strlen(line);        
-            line[line_length - 1] = '\0';
-            line_length--; /* update line length */
-
-            /* Allocate space to store a copy of the line */
-            array[i] = malloc(line_length + 1);
-
-            /* Copy the line into the newly allocated space */
-            strcpy(array[i], line);
-        }
-
-        /* Write output param */
-        *count = line_count;
-
-        /* Return to the start */
-        rewind(txt);
-
-        /* Return the array of lines */
-        return array;
-    }
-
-    /* Go through all and count the alive ones 
-    *  and substract one because we don't want
-    *  to count ourselves!
-    */
-    int countNeighbors(char** array, int x, int y, int cols, int rows){
-        int i , j, sum, col, row;
-        sum = 0;
-        
-        for(i = -1; i < 2; i++){
-            for(j = -2; j < 3; j++){
-
-                col = (x + i + cols) % cols;
-                row = (y + j + rows) % rows;
-
-                if (array[row][col] == ALIVE) {     
-                    sum++;
-                }
-
+        /* Copy the line into the newly allocated space, replacing '*' with 1 and ' ' with 0 */
+        int col = 0;
+        for (int j = 0; j < line_length; j++) {
+            if (line[j] == ALIVE) {
+                array[line_count][col] = 1;
+                col++;
+            } else if (line[j] == DEAD) {
+                array[line_count][col] = 0;
+                col++;
             }
         }
 
-        return sum;
+        /* Increment line count */
+        line_count++;
+        temp_col = col;
     }
 
-    /* Save the final output */
-    void save_world(char** world, int rows, int cols, char* filename) {
-        FILE* file = fopen(filename, "w");
-        if (file == NULL) {
-            perror("Error opening file");
-            return;
-        }
+    /* Write output param */
+    *count = line_count;
+    *line_size = temp_col;
 
-        for (int i = 0; i < rows; i++) {
-            for (int j = 0; j < cols; j++) {
-            fprintf(file, "%c", world[i][j]);
-            }
-            fprintf(file, "\n");
-        }
+    /* Return to the start */
+    rewind(txt);
 
-        fclose(file);
+    /* Return the array of lines */
+    return array;
+}
+
+/* Go through all and count the alive ones 
+*  and substract one because we don't want
+*  to count ourselves! (doesn't work properly)
+*/
+int countNeighbors(int** array, int x, int y, int cols, int rows){
+    int i , j, sum, col, row;
+    sum = 0;
+    
+    for(i = -1; i < 2; i++){
+        for(j = -1; j < 2; j++){
+
+            col = (x + i + cols) % cols;
+            row = (y + j + rows) % rows;
+
+            sum += array[col][row];
+
+        }
     }
 
-    int main(int argc, char *argv[]){
+    sum -= array[x][y];
+    return sum;
+}
 
-        char** array = NULL; /*2D array*/
-        char** next_array = NULL;
-        FILE* file   = NULL;
-        const char* filename = NULL;
-        int i, j, neighbors, gen;
-        int line_count;
-        char cell, temp;
-        int generations = atoi(argv[2]);
+/* Save the final output */
+void save_world(int** world, int rows, int cols, char* filename) {
+    FILE* file = fopen(filename, "w");
+    if (file == NULL) {
+        perror("Error opening file");
+        return;
+    }
 
-        /* Get filename from the command line. */
-        if (argc != 4) {
-            printf("Usage: %s <input_file> <generations> <output_file>\n", argv[0]);
-            return 1;
-        }   
-        filename = argv[1];
-
-        /* Try opening the file. */
-        file = fopen(filename, "rt");
-        if (file == NULL) {
-            printf("Can't open file %s.\n", filename);
-            return 1;
-        }
-
-        /* Read lines from file */
-        array = read_lines(file, &line_count);
-        next_array = read_lines(file, &line_count);
-
-        /* Find all the cols*/
-        int cols = 0;
-        int rows = line_count;
-        for (int i = 0; i < line_count; i++) {
-            int current_line_length = strlen(array[i]); 
-            if (current_line_length > cols) {
-                cols = current_line_length;
+    for (int i = 0; i < rows; i++) {
+        for (int j = 0; j < cols; j++) {
+            if (j == 0) {
+                if (world[i][j] == 1)
+                    fprintf(file, "|*|");
+                else
+                    fprintf(file, "| |");
+            } else {
+                if (world[i][j] == 1)
+                    fprintf(file, "*|");
+                else
+                    fprintf(file, " |");
             }
         }
+        fprintf(file, "\n");
+    }
 
-        #pragma omp parallel default(shared)  num_threads(4) \
-        shared(array,next_array,neighbors) private(gen,i,j)
-        {
-            for(gen = 0; gen < generations; gen++) {
-                #pragma omp for collapse(2) schedule(static)
-                for(i = 0; i < rows; i++) {
-                    for(j = 0; j < cols; j++) {
-                        int cell = array[i][j];
-                        int neighbors = countNeighbors(array, i, j, cols, rows);
+    fclose(file);
+}
 
-                        if(cell == DEAD && neighbors == 3) {
-                            next_array[i][j] = ALIVE;
-                        }
-                        else if(cell == ALIVE && (neighbors < 2 || neighbors > 3)) {
-                            next_array[i][j] = DEAD;
-                        }
-                        else {
-                            next_array[i][j] = cell;
-                        }
+int main(int argc, char *argv[]){
+
+    int** array = NULL; /*2D array*/
+    int** next_array = NULL;
+    FILE* file   = NULL;
+    const char* filename = NULL;
+    int i, j, neighbors, gen, cell, rows, cols;
+    int line_count, line_size;
+    int generations = atoi(argv[2]);
+
+    /* Get filename from the command line. */
+    if (argc != 4) {
+        printf("Usage: %s <input_file> <generations> <output_file>\n", argv[0]);
+        return 1;
+    }   
+    filename = argv[1];
+
+    /* Try opening the file. */
+    file = fopen(filename, "rt");
+    if (file == NULL) {
+        printf("Can't open file %s.\n", filename);
+        return 1;
+    }
+
+    /* Read lines from file */
+    array = read_lines(file, &line_count, &line_size);
+    next_array = read_lines(file, &line_count, &line_size);
+
+    /* Find the number of columns */
+    rows = line_count;
+    cols = line_size;
+
+
+    #pragma omp parallel default(shared)  num_threads(2) \
+    shared(array,next_array,neighbors) private(gen,i,j)
+    {
+        for(gen = 0; gen < generations; gen++) {
+            #pragma omp for collapse(2) schedule(static)
+            for(i = 0; i < rows; i++) {
+                for(j = 0; j < cols; j++) {
+                    cell = array[i][j];
+                    neighbors = countNeighbors(array, i, j, cols, rows);
+
+                    if(cell == DEAD && neighbors == 3) {
+                        next_array[i][j] = 1;
                     }
-                }
-
-                #pragma omp barrier
-
-                #pragma omp for collapse(2) schedule(static)
-                for(i = 0; i < rows; i++) {
-                    for(j = 0; j < cols; j++) {
-                        array[i][j] = next_array[i][j];
+                    else if(cell == ALIVE && (neighbors < 2 || neighbors > 3)) {
+                        next_array[i][j] = 0;
+                    }
+                    else {
+                        next_array[i][j] = cell;
                     }
                 }
             }
+
+            #pragma omp barrier
+
+            #pragma omp for collapse(2) schedule(static)
+            for(i = 0; i < rows; i++) {
+                for(j = 0; j < cols; j++) {
+                    array[i][j] = next_array[i][j];
+                }
+            }
         }
+    }
 
 
-        save_world(next_array, rows, cols, argv[3]);
+    save_world(array, rows, cols, argv[3]);
 
 
-        /* Cleanup */
-        for (i = 0; i < line_count; i++) {
-            free(array[i]);
-        }
-        for (int i = 0; i < rows; i++) {
-            free(next_array[i]);
-        }
-        free(next_array);
-        free(array);
-        fclose(file);
+    /* Cleanup */
+    for (i = 0; i < line_count; i++) {
+        free(array[i]);
+    }
+    for (int i = 0; i < rows; i++) {
+        free(next_array[i]);
+    }
+    free(next_array);
+    free(array);
+    fclose(file);
 
-        return 0;
+    return 0;
 }

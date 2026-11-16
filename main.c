@@ -15,7 +15,6 @@
 */
 int** read_lines(FILE* txt, int* count, int* line_size){
     int** array = NULL;
-    int i;
     char line[1000000];
     int line_count = 0;
     int line_length;

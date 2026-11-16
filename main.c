@@ -135,12 +135,15 @@ int main(int argc, char *argv[]){
     int generations;
 
     /* Get filename from the command line. */
-    if (argc != 4) {
-        printf("Usage: %s <input_file> <generations> <output_file>\n", argv[0]);
+    if (argc != 4 && argc != 5) {
+        printf("Usage: %s <input_file> <generations> <output_file> [threads]\n", argv[0]);
         return 1;
     }
     filename = argv[1];
     generations = atoi(argv[2]);
+    if (argc == 5) {
+        omp_set_num_threads(atoi(argv[4]));
+    }
 
     /* Try opening the file. */
     file = fopen(filename, "rt");
@@ -158,7 +161,7 @@ int main(int argc, char *argv[]){
     cols = line_size;
 
 
-    #pragma omp parallel default(shared)  num_threads(2) \
+    #pragma omp parallel default(shared) \
     shared(array,next_array) private(gen,i,j,cell,neighbors)
     {
         for(gen = 0; gen < generations; gen++) {

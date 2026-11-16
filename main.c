@@ -72,21 +72,22 @@ int** read_lines(FILE* txt, int* count, int* line_size){
     return array;
 }
 
-/* Go through all and count the alive ones 
+/* Go through all and count the alive ones
 *  and substract one because we don't want
-*  to count ourselves! (doesn't work properly)
+*  to count ourselves!
+*  x is the row index and y is the column index (the world wraps around).
 */
 int countNeighbors(int** array, int x, int y, int cols, int rows){
     int i , j, sum, col, row;
     sum = 0;
-    
+
     for(i = -1; i < 2; i++){
         for(j = -1; j < 2; j++){
 
-            col = (x + i + cols) % cols;
-            row = (y + j + rows) % rows;
+            row = (x + i + rows) % rows;
+            col = (y + j + cols) % cols;
 
-            sum += array[col][row];
+            sum += array[row][col];
 
         }
     }
@@ -131,14 +132,15 @@ int main(int argc, char *argv[]){
     const char* filename = NULL;
     int i, j, neighbors, gen, cell, rows, cols;
     int line_count, line_size;
-    int generations = atoi(argv[2]);
+    int generations;
 
     /* Get filename from the command line. */
     if (argc != 4) {
         printf("Usage: %s <input_file> <generations> <output_file>\n", argv[0]);
         return 1;
-    }   
+    }
     filename = argv[1];
+    generations = atoi(argv[2]);
 
     /* Try opening the file. */
     file = fopen(filename, "rt");
@@ -157,7 +159,7 @@ int main(int argc, char *argv[]){
 
 
     #pragma omp parallel default(shared)  num_threads(2) \
-    shared(array,next_array,neighbors) private(gen,i,j)
+    shared(array,next_array) private(gen,i,j,cell,neighbors)
     {
         for(gen = 0; gen < generations; gen++) {
             #pragma omp for collapse(2) schedule(static)
@@ -166,10 +168,11 @@ int main(int argc, char *argv[]){
                     cell = array[i][j];
                     neighbors = countNeighbors(array, i, j, cols, rows);
 
-                    if(cell == DEAD && neighbors == 3) {
+                    /* Cells are stored as 1 (alive) / 0 (dead), not as '*' / ' ' */
+                    if(cell == 0 && neighbors == 3) {
                         next_array[i][j] = 1;
                     }
-                    else if(cell == ALIVE && (neighbors < 2 || neighbors > 3)) {
+                    else if(cell == 1 && (neighbors < 2 || neighbors > 3)) {
                         next_array[i][j] = 0;
                     }
                     else {

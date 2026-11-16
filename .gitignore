@@ -1,0 +1,12 @@
+# Build outputs
+a.out
+a.exe
+penmp
+*.o
+
+# Large generated files (over GitHub 100MB limit)
+glid2.txt
+result.txt
+
+# Editor settings
+.vscode/

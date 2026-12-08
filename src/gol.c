@@ -5,7 +5,6 @@
 
 #define ALIVE '*'
 #define DEAD  ' '
-#define max(a, b) ((a) > (b) ? (a) : (b))
 
 /* 
 * Read all lines from text file, and store them in a dynamically 
@@ -29,7 +28,7 @@ int** read_lines(FILE* txt, int* count, int* line_size){
 
         /* Remove the ending '\n' from the read line. */
         line_length = strlen(line);
-        if (line[line_length - 1] == '\n') {
+        if (line_length > 0 && line[line_length - 1] == '\n') {
             line[line_length - 1] = '\0';
             line_length--; /* update line length */
         }
@@ -55,6 +54,12 @@ int** read_lines(FILE* txt, int* count, int* line_size){
             }
         }
 
+        /* Every row must have the same number of cells */
+        if (line_count > 0 && col != temp_col) {
+            fprintf(stderr, "Error: row %d has %d cells, expected %d.\n", line_count + 1, col, temp_col);
+            exit(1);
+        }
+
         /* Increment line count */
         line_count++;
         temp_col = col;
@@ -63,9 +68,6 @@ int** read_lines(FILE* txt, int* count, int* line_size){
     /* Write output param */
     *count = line_count;
     *line_size = temp_col;
-
-    /* Return to the start */
-    rewind(txt);
 
     /* Return the array of lines */
     return array;
@@ -123,12 +125,29 @@ void save_world(int** world, int rows, int cols, char* filename) {
     fclose(file);
 }
 
+/* Allocate a second grid with the same contents */
+int** copy_world(int** world, int rows, int cols) {
+    int** copy = malloc(rows * sizeof(int*));
+    if (copy == NULL) {
+        return NULL;
+    }
+    for (int i = 0; i < rows; i++) {
+        copy[i] = malloc(cols * sizeof(int));
+        if (copy[i] == NULL) {
+            return NULL;
+        }
+        memcpy(copy[i], world[i], cols * sizeof(int));
+    }
+    return copy;
+}
+
 int main(int argc, char *argv[]){
 
     int** array = NULL; /*2D array*/
     int** next_array = NULL;
     FILE* file   = NULL;
     const char* filename = NULL;
+    int** tmp = NULL;
     int i, j, neighbors, gen, cell, rows, cols;
     int line_count, line_size;
     int generations;
@@ -140,8 +159,17 @@ int main(int argc, char *argv[]){
     }
     filename = argv[1];
     generations = atoi(argv[2]);
+    if (generations < 0) {
+        fprintf(stderr, "Error: generations must be >= 0.\n");
+        return 1;
+    }
     if (argc == 5) {
-        omp_set_num_threads(atoi(argv[4]));
+        int threads = atoi(argv[4]);
+        if (threads < 1) {
+            fprintf(stderr, "Error: threads must be >= 1.\n");
+            return 1;
+        }
+        omp_set_num_threads(threads);
     }
 
     /* Try opening the file. */
@@ -151,13 +179,21 @@ int main(int argc, char *argv[]){
         return 1;
     }
 
-    /* Read lines from file */
+    /* Read the world once, then make a second grid for the next generation */
     array = read_lines(file, &line_count, &line_size);
-    next_array = read_lines(file, &line_count, &line_size);
-
-    /* Find the number of columns */
     rows = line_count;
     cols = line_size;
+    if (array == NULL || rows == 0 || cols == 0) {
+        fprintf(stderr, "Error: %s is empty or could not be read.\n", filename);
+        return 1;
+    }
+    next_array = copy_world(array, rows, cols);
+    if (next_array == NULL) {
+        fprintf(stderr, "Error: out of memory.\n");
+        return 1;
+    }
+
+    double start = omp_get_wtime();
 
 
     #pragma omp parallel default(shared) \
@@ -183,26 +219,29 @@ int main(int argc, char *argv[]){
                 }
             }
 
-            #pragma omp barrier
-
-            #pragma omp for collapse(2) schedule(static)
-            for(i = 0; i < rows; i++) {
-                for(j = 0; j < cols; j++) {
-                    array[i][j] = next_array[i][j];
-                }
+            /* The implicit barrier of the loop above guarantees that every cell is done.
+               Swap the grids instead of copying: one thread swaps, the barrier of
+               'single' makes the new pointers visible to all threads. */
+            #pragma omp single
+            {
+                tmp = array;
+                array = next_array;
+                next_array = tmp;
             }
         }
     }
+
+    double seconds = omp_get_wtime() - start;
+    printf("%d x %d cells, %d generations, %d threads: %.3f s\n",
+           rows, cols, generations, omp_get_max_threads(), seconds);
 
 
     save_world(array, rows, cols, argv[3]);
 
 
     /* Cleanup */
-    for (i = 0; i < line_count; i++) {
+    for (i = 0; i < rows; i++) {
         free(array[i]);
-    }
-    for (int i = 0; i < rows; i++) {
         free(next_array[i]);
     }
     free(next_array);

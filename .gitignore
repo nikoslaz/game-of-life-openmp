@@ -1,12 +1,13 @@
 # Build outputs
+gol
 a.out
-a.exe
-penmp
 *.o
 
-# Large generated files (over GitHub 100MB limit)
+# Generated worlds and results
 glid2.txt
 result.txt
+output.txt
 
-# Editor settings
+# Editor / OS
 .vscode/
+.DS_Store
